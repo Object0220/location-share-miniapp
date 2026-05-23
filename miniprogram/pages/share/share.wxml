@@ -1,0 +1,35 @@
+<view class="share-container">
+  <!-- 房间信息 -->
+  <view class="room-card">
+    <text class="room-label">共享房间号</text>
+    <text class="room-id">{{roomId}}</text>
+    <button class="copy-btn" bindtap="onCopyRoomId">复制房间号</button>
+  </view>
+
+  <!-- 状态 -->
+  <view class="status-section">
+    <view class="status-item">
+      <text class="status-icon {{socketConnected ? 'active' : ''}}">📡</text>
+      <view class="status-info">
+        <text class="status-title">连接状态</text>
+        <text class="status-desc">{{socketConnected ? '已连接' : '未连接'}}</text>
+      </view>
+    </view>
+    <view class="status-item">
+      <text class="status-icon {{peerConnected ? 'active' : ''}}">👤</text>
+      <view class="status-info">
+        <text class="status-title">对方在线</text>
+        <text class="status-desc">{{peerConnected ? '在线' : '离线'}}</text>
+      </view>
+    </view>
+    <view class="status-item">
+      <text class="status-icon">📍</text>
+      <view class="status-info">
+        <text class="status-title">位置更新</text>
+        <text class="status-desc">{{locationUpdateCount}} 次</text>
+      </view>
+    </view>
+  </view>
+
+  <button class="back-btn" bindtap="onBackToMap">返回地图</button>
+</view>

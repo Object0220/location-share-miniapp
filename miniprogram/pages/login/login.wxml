@@ -1,0 +1,46 @@
+<view class="login-container">
+  <view class="logo-area">
+    <image class="logo" src="/images/logo.png" mode="aspectFit"></image>
+    <text class="title">位置共享</text>
+    <text class="subtitle">实时查看对方位置，让彼此更安心</text>
+  </view>
+
+  <view class="divider">
+    <view class="divider-line"></view>
+    <text class="divider-text">开始共享</text>
+    <view class="divider-line"></view>
+  </view>
+
+  <!-- 创建房间 / 加入房间 -->
+  <view class="action-area">
+    <button class="btn btn-primary" bindtap="onCreateRoom">
+      <text class="btn-icon">🏠</text>
+      <text>创建共享房间</text>
+    </button>
+
+    <view class="or-text">— 或者 —</view>
+
+    <view class="join-room">
+      <input
+        class="room-input"
+        type="text"
+        placeholder="输入房间号"
+        maxlength="6"
+        bindinput="onRoomInput"
+        value="{{roomInput}}"
+      />
+      <button class="btn btn-secondary" bindtap="onJoinRoom" disabled="{{!roomInput}}">
+        <text class="btn-icon">🔗</text>
+        <text>加入房间</text>
+      </button>
+    </view>
+  </view>
+
+  <view class="tips">
+    <text class="tips-title">💡 使用说明</text>
+    <text class="tips-text">1. 创建房间后将获得6位房间号</text>
+    <text class="tips-text">2. 将房间号分享给好友</text>
+    <text class="tips-text">3. 好友输入房间号即可加入</text>
+    <text class="tips-text">4. 双方即可在地图上实时查看对方位置</text>
+  </view>
+</view>

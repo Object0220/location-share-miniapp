@@ -1,0 +1,85 @@
+<view class="page-container">
+  <!-- 顶部状态栏 -->
+  <view class="status-bar">
+    <view class="status-left">
+      <text class="room-tag">房间 {{roomId}}</text>
+    </view>
+    <view class="status-right">
+      <view class="status-dot {{peerConnected ? 'online' : 'offline'}}"></view>
+      <text class="status-text">{{peerConnected ? '对方在线' : '对方离线'}}</text>
+    </view>
+  </view>
+
+  <!-- 地图 -->
+  <map
+    id="locationMap"
+    class="map"
+    latitude="{{myLocation.latitude}}"
+    longitude="{{myLocation.longitude}}"
+    scale="{{mapScale}}"
+    markers="{{markers}}"
+    polyline="{{polylines}}"
+    show-location="{{true}}"
+    enable-3D="{{true}}"
+    show-compass="{{true}}"
+    enable-overlooking="{{false}}"
+    bindmarkertap="onMarkerTap"
+  >
+  </map>
+
+  <!-- 底部操作面板 -->
+  <view class="bottom-panel">
+    <!-- 距离信息 -->
+    <view class="distance-card" wx:if="{{peerLocation.latitude}}">
+      <text class="distance-value">{{distance}}</text>
+      <text class="distance-label">距对方距离</text>
+      <text class="update-time">更新于 {{lastUpdateTime}}</text>
+    </view>
+
+    <!-- 双方位置信息 -->
+    <view class="user-info-row">
+      <view class="user-card me">
+        <view class="user-avatar me">我</view>
+        <view class="user-detail">
+          <text class="user-name">我的位置</text>
+          <text class="user-addr">{{myAddress || '定位中...'}}</text>
+        </view>
+      </view>
+
+      <view class="user-card peer" wx:if="{{peerLocation.latitude}}">
+        <view class="user-avatar peer">{{peerName}}</view>
+        <view class="user-detail">
+          <text class="user-name">对方位置</text>
+          <text class="user-addr">{{peerAddress || '等待中...'}}</text>
+        </view>
+      </view>
+    </view>
+
+    <!-- 操作按钮 -->
+    <view class="action-bar">
+      <button class="action-btn" bindtap="onShareRoom">
+        <text class="action-icon">📤</text>
+        <text>分享房间</text>
+      </button>
+      <button class="action-btn" bindtap="onFocusMe">
+        <text class="action-icon">📍</text>
+        <text>我的位置</text>
+      </button>
+      <button class="action-btn" bindtap="onFocusPeer" wx:if="{{peerLocation.latitude}}">
+        <text class="action-icon">🎯</text>
+        <text>对方位置</text>
+      </button>
+      <button class="action-btn danger" bindtap="onEndShare">
+        <text class="action-icon">⏹</text>
+        <text>结束共享</text>
+      </button>
+    </view>
+  </view>
+
+  <!-- 加载遮罩 -->
+  <view class="loading-mask" wx:if="{{!locationReady}}">
+    <view class="loading-box">
+      <text class="loading-text">正在获取位置信息...</text>
+    </view>
+  </view>
+</view>
