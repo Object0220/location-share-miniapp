@@ -1,9 +1,6 @@
 {
-  "description": "位置共享微信小程序",
-  "packOptions": {
-    "ignore": [],
-    "include": []
-  },
+  "description": "📍 位置共享微信小程序（云开发版）",
+  "packOptions": { "ignore": [], "include": [] },
   "setting": {
     "bundle": false,
     "userConfirmedBundleSwitch": false,
@@ -32,17 +29,17 @@
     "packNpmRelationList": [],
     "minifyWXSS": true,
     "showES6CompileOption": false,
-    "minifyWXML": true,
     "babelSetting": {
       "ignore": [],
       "disablePlugins": [],
       "outputPath": ""
     }
   },
+  "cloudfunctionRoot": "cloudfunctions/",
   "compileType": "miniprogram",
   "libVersion": "3.6.0",
   "appid": "wxYOUR_APPID_HERE",
-  "projectname": "位置共享",
+  "projectname": "位置共享-云开发版",
   "condition": {},
   "editorSetting": {
     "tabIndent": "insertSpaces",

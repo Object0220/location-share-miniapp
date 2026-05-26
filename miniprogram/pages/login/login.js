@@ -1,116 +1,84 @@
 // pages/login/login.js
-const util = require('../../utils/util');
-const app = getApp();
+const cloud = require('../../utils/cloud')
+const app = getApp()
 
 Page({
   data: {
     roomInput: ''
   },
 
-  onLoad() {
-    // 检查是否已有用户ID
-    if (!app.globalData.userId) {
-      app.globalData.userId = util.generateUserId();
-    }
-  },
-
-  /**
-   * 房间号输入
-   */
   onRoomInput(e) {
-    const val = e.detail.value.toUpperCase();
-    this.setData({ roomInput: val });
+    this.setData({ roomInput: e.detail.value.toUpperCase() })
   },
 
-  /**
-   * 创建房间
-   */
   onCreateRoom() {
-    wx.showLoading({ title: '创建中...' });
-
-    // 获取地理位置授权
+    wx.showLoading({ title: '创建中...' })
     this._checkLocationAuth().then(() => {
-      const roomId = util.generateRoomId();
-      app.globalData.roomId = roomId;
-      app.globalData.isCreator = true;
-
-      wx.hideLoading();
-
-      // 跳转到地图页，并显示房间号供分享
-      wx.navigateTo({
-        url: `/pages/index/index?roomId=${roomId}&isCreator=true`
-      });
+      cloud.createRoom().then(({ roomId, openId }) => {
+        wx.hideLoading()
+        app.globalData.roomId = roomId
+        app.globalData.openId = openId
+        app.globalData.isCreator = true
+        wx.navigateTo({ url: `/pages/index/index?roomId=${roomId}&isCreator=true` })
+      }).catch(err => {
+        wx.hideLoading()
+        wx.showToast({ title: err.message || '创建失败', icon: 'none' })
+      })
     }).catch(() => {
-      wx.hideLoading();
-      wx.showModal({
-        title: '需要位置权限',
-        content: '位置共享需要获取您的位置信息，请在设置中开启位置权限',
-        confirmText: '去设置',
-        success: (res) => {
-          if (res.confirm) {
-            wx.openSetting();
-          }
-        }
-      });
-    });
+      wx.hideLoading()
+      this._showAuthModal()
+    })
   },
 
-  /**
-   * 加入房间
-   */
   onJoinRoom() {
-    const roomId = this.data.roomInput.trim().toUpperCase();
+    const roomId = this.data.roomInput.trim().toUpperCase()
     if (!roomId || roomId.length < 4) {
-      wx.showToast({ title: '请输入有效的房间号', icon: 'none' });
-      return;
+      wx.showToast({ title: '请输入有效的房间号', icon: 'none' })
+      return
     }
-
-    wx.showLoading({ title: '加入中...' });
-
+    wx.showLoading({ title: '加入中...' })
     this._checkLocationAuth().then(() => {
-      app.globalData.roomId = roomId;
-      app.globalData.isCreator = false;
-
-      wx.hideLoading();
-
-      wx.navigateTo({
-        url: `/pages/index/index?roomId=${roomId}&isCreator=false`
-      });
+      cloud.joinRoom(roomId).then(({ roomId: rid, openId }) => {
+        wx.hideLoading()
+        app.globalData.roomId = rid
+        app.globalData.openId = openId
+        app.globalData.isCreator = false
+        wx.navigateTo({ url: `/pages/index/index?roomId=${rid}&isCreator=false` })
+      }).catch(err => {
+        wx.hideLoading()
+        wx.showToast({ title: err.message || '加入失败', icon: 'none' })
+      })
     }).catch(() => {
-      wx.hideLoading();
-      wx.showModal({
-        title: '需要位置权限',
-        content: '位置共享需要获取您的位置信息，请在设置中开启位置权限',
-        confirmText: '去设置',
-        success: (res) => {
-          if (res.confirm) {
-            wx.openSetting();
-          }
-        }
-      });
-    });
+      wx.hideLoading()
+      this._showAuthModal()
+    })
   },
 
-  /**
-   * 检查位置授权
-   */
+  _showAuthModal() {
+    wx.showModal({
+      title: '需要位置权限',
+      content: '位置共享需要获取您的位置信息，请在设置中开启位置权限',
+      confirmText: '去设置',
+      success: (r) => { if (r.confirm) wx.openSetting() }
+    })
+  },
+
   _checkLocationAuth() {
     return new Promise((resolve, reject) => {
       wx.getSetting({
         success: (res) => {
           if (res.authSetting['scope.userLocation']) {
-            resolve();
+            resolve()
           } else {
-            // 请求授权
             wx.authorize({
               scope: 'scope.userLocation',
               success: () => resolve(),
               fail: () => reject()
-            });
+            })
           }
         },
         fail: () => reject()
-      });
-    });
+      })
+    })
   }
-});
+})

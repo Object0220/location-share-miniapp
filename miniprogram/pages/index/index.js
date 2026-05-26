@@ -1,7 +1,7 @@
 // pages/index/index.js
-const app = getApp();
-const wsClient = require('../../utils/websocket');
-const util = require('../../utils/util');
+const app = getApp()
+const cloud = require('../../utils/cloud')
+const util = require('../../utils/util')
 
 Page({
   data: {
@@ -10,10 +10,7 @@ Page({
     peerConnected: false,
 
     // 位置
-    myLocation: {
-      latitude: 39.9042,
-      longitude: 116.4074
-    },
+    myLocation: { latitude: 39.9042, longitude: 116.4074 },
     peerLocation: {},
     myAddress: '',
     peerAddress: '',
@@ -27,206 +24,213 @@ Page({
 
     // 状态
     locationReady: false,
-    peerName: 'TA',
-
-    // 定位监听
-    locationWatcherId: null
+    peerName: '对方',
+    locationTimerId: null
   },
 
+  // 实例缓存
+  _db: null,
+  _watcher: null,
+  _myOpenId: '',
+  _initialPeerFetched: false,
+
   onLoad(options) {
-    const roomId = options.roomId || app.globalData.roomId;
-    const isCreator = options.isCreator === 'true';
+    const roomId = options.roomId || app.globalData.roomId
+    const isCreator = options.isCreator === 'true'
+
+    this.data.roomId = roomId
+    this._myOpenId = app.globalData.openId || ''
+
+    wx.setNavigationBarTitle({ title: `房间 ${roomId}` })
 
     this.setData({
       roomId,
       isCreator
-    });
+    })
 
-    app.globalData.roomId = roomId;
-    app.globalData.isCreator = isCreator;
+    app.globalData.roomId = roomId
+    app.globalData.isCreator = isCreator
 
-    // 注册 WebSocket 消息
-    wsClient.onMessage(this._handleMessage);
+    // 初始化云数据库
+    this._db = wx.cloud.database()
 
-    // 连接 WebSocket
-    wsClient.connect(roomId, app.globalData.userId);
+    // 开始监听房间位置变化（替代 WebSocket）
+    this._startWatching()
 
-    // 开始获取位置
-    this._startLocationUpdate();
+    // 开始定位
+    this._startLocationUpdate()
   },
 
   onUnload() {
-    // 停止位置监听
-    this._stopLocationUpdate();
-    // 断开 WebSocket
-    wsClient.offMessage(this._handleMessage);
-    wsClient.close();
+    this._cleanup()
   },
 
-  onShow() {
-    // 页面显示时重新获取位置
-    if (this.data.locationReady) {
-      this._getCurrentLocation();
+  onShareAppMessage() {
+    return {
+      title: '来和我共享位置吧！',
+      path: 'pages/login/login',
+      query: `roomId=${this.data.roomId}`
     }
   },
 
-  /**
-   * 处理 WebSocket 消息
-   */
-  _handleMessage(data) {
-    if (data.type === 'connected') {
-      console.log('WebSocket 已连接');
-      // 通知对方我上线了
-      this._sendMyLocation();
-    } else if (data.type === 'peer_connected') {
-      this.setData({ peerConnected: true });
-      wx.showToast({ title: '对方已加入', icon: 'success' });
-    } else if (data.type === 'peer_disconnected') {
-      this.setData({ peerConnected: false });
-      wx.showToast({ title: '对方已离开', icon: 'none' });
-    } else if (data.type === 'location') {
-      this._updatePeerLocation(data.data);
-    } else if (data.type === 'peer_joined') {
-      this.setData({ peerConnected: true, peerName: data.data.userId });
-      wx.showToast({ title: '对方已加入房间', icon: 'success' });
-    }
+  /* ========== 云数据库 Watch（实时通信，替代 WebSocket） ========== */
+
+  _startWatching() {
+    if (this._watcher) return
+
+    this._watcher = this._db.collection('locations')
+      .where({
+        roomId: this.data.roomId,
+        online: true,
+        // 不能直接排除自己的 openId，所以在回调里过滤
+      })
+      .watch({
+        onChange: (snapshot) => {
+          this._onLocationsChange(snapshot)
+        },
+        onError: (err) => {
+          console.error('实时监听失败:', err)
+        }
+      })
   },
 
   /**
-   * 开始获取位置更新
+   * 位置数据变化时的处理
    */
+  _onLocationsChange(snapshot) {
+    const docs = snapshot.docs || []
+
+    // 找出对方的位置
+    const peerDoc = docs.find(d => d.openId !== this._myOpenId)
+
+    if (peerDoc) {
+      // 有有效坐标才更新
+      if (peerDoc.latitude && peerDoc.longitude) {
+        this._updatePeerLocation({
+          latitude: peerDoc.latitude,
+          longitude: peerDoc.longitude,
+          accuracy: peerDoc.accuracy || 0,
+          timestamp: peerDoc.timestamp
+        })
+      }
+
+      // 首次发现对方
+      if (!this._initialPeerFetched) {
+        this._initialPeerFetched = true
+        wx.showToast({ title: '对方已加入房间', icon: 'success' })
+      }
+    } else {
+      // 没有对方的位置数据
+      if (this._initialPeerFetched) {
+        // 对方离开
+        this.setData({
+          peerConnected: false,
+          peerLocation: {},
+          distance: ''
+        })
+        this._updateMarkers()
+      }
+    }
+
+    // 检查对方是否在线（可能有 offline 的文档）
+    const onlinePeer = docs.find(d => d.openId !== this._myOpenId && d.online)
+    if (onlinePeer) {
+      this.setData({ peerConnected: true })
+    }
+  },
+
+  /* ========== 位置获取与上传 ========== */
+
   _startLocationUpdate() {
     wx.getLocation({
       type: 'gcj02',
       isHighAccuracy: true,
       highAccuracyExpireTime: 3000,
       success: (res) => {
-        const location = {
+        const loc = {
           latitude: res.latitude,
           longitude: res.longitude,
           accuracy: res.accuracy || 0
-        };
+        }
 
         this.setData({
-          'myLocation': location,
+          'myLocation': loc,
           locationReady: true
-        });
+        })
 
-        // 逆地址解析
-        this._reverseGeocode(location.latitude, location.longitude, 'my');
+        this._reverseGeocode(loc.latitude, loc.longitude, 'my')
+        this._uploadMyLocation()
+        this._updateMarkers()
 
-        // 发送位置
-        this._sendMyLocation();
-
-        // 更新地图标注
-        this._updateMarkers();
-
-        // 开始定时更新位置（每5秒）
-        this.data.locationWatcherId = setInterval(() => {
-          this._getCurrentLocation();
-        }, 5000);
+        // 每 5 秒更新位置
+        this.data.locationTimerId = setInterval(() => {
+          this._refreshLocation()
+        }, 5000)
       },
-      fail: (err) => {
-        console.error('获取位置失败:', err);
-        wx.showToast({ title: '获取位置失败', icon: 'error' });
+      fail: () => {
+        wx.showToast({ title: '获取位置失败', icon: 'error' })
       }
-    });
+    })
   },
 
-  /**
-   * 获取当前位置
-   */
-  _getCurrentLocation() {
+  _refreshLocation() {
     wx.getLocation({
       type: 'gcj02',
       isHighAccuracy: true,
       highAccuracyExpireTime: 3000,
       success: (res) => {
-        const location = {
+        const loc = {
           latitude: res.latitude,
           longitude: res.longitude,
           accuracy: res.accuracy || 0
-        };
-
+        }
         this.setData({
-          'myLocation': location,
+          'myLocation': loc,
           lastUpdateTime: util.formatTime(Date.now())
-        });
-
-        // 发送给服务器
-        this._sendMyLocation();
-
-        // 更新标注
-        this._updateMarkers();
-      }
-    });
+        })
+        this._uploadMyLocation()
+        this._updateMarkers()
+      },
+      fail: () => {}
+    })
   },
 
-  /**
-   * 发送自己的位置
-   */
-  _sendMyLocation() {
-    const loc = this.data.myLocation;
-    if (loc.latitude && loc.longitude) {
-      wsClient.sendLocation(loc.latitude, loc.longitude, loc.accuracy);
-    }
+  _uploadMyLocation() {
+    const loc = this.data.myLocation
+    if (!loc.latitude || !loc.longitude) return
+
+    cloud.updateLocation(
+      this.data.roomId,
+      loc.latitude,
+      loc.longitude,
+      loc.accuracy
+    ).catch(() => {})
   },
 
-  /**
-   * 停止位置更新
-   */
-  _stopLocationUpdate() {
-    if (this.data.locationWatcherId) {
-      clearInterval(this.data.locationWatcherId);
-    }
-  },
+  /* ========== 地图更新 ========== */
 
-  /**
-   * 更新对方位置
-   */
-  _updatePeerLocation(data) {
-    if (!data) return;
-
-    const location = {
-      latitude: data.latitude,
-      longitude: data.longitude,
-      accuracy: data.accuracy || 0
-    };
-
+  _updatePeerLocation(loc) {
     this.setData({
-      peerLocation: location,
-      lastUpdateTime: util.formatTime(data.timestamp || Date.now()),
+      peerLocation: loc,
+      lastUpdateTime: util.formatTime(loc.timestamp || Date.now()),
       peerConnected: true
-    });
+    })
 
-    // 逆地址解析
-    this._reverseGeocode(location.latitude, location.longitude, 'peer');
-
-    // 计算距离
-    this._calcDistance();
-
-    // 更新地图标注
-    this._updateMarkers();
-
-    // 更新地图视野以包含双方
-    this._fitToBothLocations();
+    this._reverseGeocode(loc.latitude, loc.longitude, 'peer')
+    this._calcDistance()
+    this._updateMarkers()
+    this._fitToBothLocations()
   },
 
-  /**
-   * 更新地图标记
-   */
   _updateMarkers() {
-    const markers = [];
-    const myLoc = this.data.myLocation;
-    const peerLoc = this.data.peerLocation;
+    const markers = []
+    const { myLocation, peerLocation } = this.data
 
-    // 我的标记
-    if (myLoc.latitude && myLoc.longitude) {
+    if (myLocation.latitude && myLocation.longitude) {
       markers.push({
         id: 1,
-        latitude: myLoc.latitude,
-        longitude: myLoc.longitude,
-        title: '我',
+        latitude: myLocation.latitude,
+        longitude: myLocation.longitude,
         iconPath: '/images/marker_me.png',
         width: 40,
         height: 50,
@@ -239,16 +243,14 @@ Page({
           padding: 4,
           textAlign: 'center'
         }
-      });
+      })
     }
 
-    // 对方标记
-    if (peerLoc.latitude && peerLoc.longitude) {
+    if (peerLocation.latitude && peerLocation.longitude) {
       markers.push({
         id: 2,
-        latitude: peerLoc.latitude,
-        longitude: peerLoc.longitude,
-        title: '对方',
+        latitude: peerLocation.latitude,
+        longitude: peerLocation.longitude,
         iconPath: '/images/marker_peer.png',
         width: 40,
         height: 50,
@@ -261,132 +263,87 @@ Page({
           padding: 4,
           textAlign: 'center'
         }
-      });
+      })
     }
 
-    this.setData({ markers });
+    this.setData({ markers })
 
-    // 绘制连线
-    if (myLoc.latitude && peerLoc.latitude) {
+    // 连线
+    if (myLocation.latitude && peerLocation.latitude) {
       this.setData({
         polylines: [{
           points: [
-            { latitude: myLoc.latitude, longitude: myLoc.longitude },
-            { latitude: peerLoc.latitude, longitude: peerLoc.longitude }
+            { latitude: myLocation.latitude, longitude: myLocation.longitude },
+            { latitude: peerLocation.latitude, longitude: peerLocation.longitude }
           ],
           color: '#07c160',
           width: 3,
           dottedLine: true,
           arrowLine: true
         }]
-      });
+      })
     }
   },
 
-  /**
-   * 计算距离
-   */
   _calcDistance() {
-    const myLoc = this.data.myLocation;
-    const peerLoc = this.data.peerLocation;
-
-    if (myLoc.latitude && peerLoc.latitude) {
+    const { myLocation, peerLocation } = this.data
+    if (myLocation.latitude && peerLocation.latitude) {
       const d = util.calcDistance(
-        myLoc.latitude, myLoc.longitude,
-        peerLoc.latitude, peerLoc.longitude
-      );
-      this.setData({ distance: util.formatDistance(d) });
+        myLocation.latitude, myLocation.longitude,
+        peerLocation.latitude, peerLocation.longitude
+      )
+      this.setData({ distance: util.formatDistance(d) })
     }
   },
 
-  /**
-   * 逆地址解析
-   */
-  _reverseGeocode(latitude, longitude, type) {
+  _reverseGeocode(lat, lng, type) {
     wx.request({
-      url: `https://apis.map.qq.com/ws/geocoder/v1/?location=${latitude},${longitude}&key=YOUR_TENCENT_MAP_KEY`,
+      url: `https://apis.map.qq.com/ws/geocoder/v1/?location=${lat},${lng}&key=YOUR_TENCENT_MAP_KEY`,
       success: (res) => {
         if (res.data && res.data.result) {
-          const address = res.data.result.address;
-          const key = type === 'my' ? 'myAddress' : 'peerAddress';
-          this.setData({ [key]: address });
+          const key = type === 'my' ? 'myAddress' : 'peerAddress'
+          this.setData({ [key]: res.data.result.address })
         }
       },
-      fail: () => {
-        // 忽略逆地址解析失败，不影响核心功能
-      }
-    });
+      fail: () => {}
+    })
   },
 
-  /**
-   * 调整地图视野以包含双方
-   */
   _fitToBothLocations() {
-    const myLoc = this.data.myLocation;
-    const peerLoc = this.data.peerLocation;
-    if (!myLoc.latitude || !peerLoc.latitude) return;
+    const { myLocation, peerLocation } = this.data
+    if (!myLocation.latitude || !peerLocation.latitude) return
 
-    const mapCtx = wx.createMapContext('locationMap');
-    mapCtx.includePoints({
+    wx.createMapContext('locationMap').includePoints({
       points: [
-        { latitude: myLoc.latitude, longitude: myLoc.longitude },
-        { latitude: peerLoc.latitude, longitude: peerLoc.longitude }
+        { latitude: myLocation.latitude, longitude: myLocation.longitude },
+        { latitude: peerLocation.latitude, longitude: peerLocation.longitude }
       ],
       padding: [60, 60, 60, 60]
-    });
+    })
   },
 
-  /**
-   * 标记点击
-   */
+  /* ========== 按钮事件 ========== */
+
   onMarkerTap(e) {
-    const markerId = e.markerId;
-    if (markerId === 1) {
-      this._onFocusMe();
-    } else if (markerId === 2) {
-      this._onFocusPeer();
-    }
+    if (e.markerId === 1) this.onFocusMe()
+    else if (e.markerId === 2) this.onFocusPeer()
   },
 
-  /**
-   * 聚焦到我的位置
-   */
   onFocusMe() {
-    const loc = this.data.myLocation;
-    if (!loc.latitude) return;
-
-    const mapCtx = wx.createMapContext('locationMap');
-    mapCtx.moveToLocation({
-      latitude: loc.latitude,
-      longitude: loc.longitude
-    });
+    const { latitude, longitude } = this.data.myLocation
+    if (!latitude) return
+    wx.createMapContext('locationMap').moveToLocation({ latitude, longitude })
   },
 
-  _onFocusMe() {
-    this.onFocusMe();
-  },
-
-  /**
-   * 聚焦到对方位置
-   */
   onFocusPeer() {
-    const loc = this.data.peerLocation;
-    if (!loc.latitude) return;
-
-    const mapCtx = wx.createMapContext('locationMap');
-    mapCtx.includePoints({
-      points: [{ latitude: loc.latitude, longitude: loc.longitude }],
+    const { latitude, longitude } = this.data.peerLocation
+    if (!latitude) return
+    wx.createMapContext('locationMap').includePoints({
+      points: [{ latitude, longitude }],
       padding: [60, 60, 60, 60]
-    });
+    })
   },
 
-  _onFocusPeer() {
-    this.onFocusPeer();
-  },
-
-  /**
-   * 分享房间
-   */
   onShareRoom() {
     wx.setClipboardData({
       data: this.data.roomId,
@@ -395,48 +352,53 @@ Page({
           title: '房间号已复制',
           content: `房间号: ${this.data.roomId}\n将房间号发送给好友即可共享位置`,
           confirmText: '分享给好友',
-          success: (res) => {
-            if (res.confirm) {
-              // 分享房间号给微信好友
+          success: (r) => {
+            if (r.confirm) {
               wx.shareAppMessage({
                 title: '来和我共享位置吧！',
                 query: `roomId=${this.data.roomId}`
-              });
+              })
             }
           }
-        });
+        })
       }
-    });
+    })
   },
 
-  /**
-   * 结束共享
-   */
   onEndShare() {
     wx.showModal({
       title: '结束共享',
       content: '确定要结束位置共享吗？',
       confirmColor: '#e64340',
-      success: (res) => {
-        if (res.confirm) {
-          this._stopLocationUpdate();
-          wsClient.close();
-          app.globalData.roomId = null;
-          app.globalData.isCreator = null;
-          wx.navigateBack();
+      success: (r) => {
+        if (r.confirm) {
+          this._cleanup()
+          app.globalData.roomId = null
+          app.globalData.isCreator = null
+          wx.navigateBack()
         }
       }
-    });
+    })
   },
 
-  /**
-   * 分享给好友
-   */
-  onShareAppMessage() {
-    return {
-      title: '来和我共享位置吧！',
-      path: `pages/login/login`,
-      query: `roomId=${this.data.roomId}`
-    };
+  /* ========== 清理 ========== */
+
+  _cleanup() {
+    // 通知云端离线
+    if (this.data.roomId) {
+      cloud.leaveRoom(this.data.roomId).catch(() => {})
+    }
+
+    // 关闭 watcher
+    if (this._watcher) {
+      this._watcher.close()
+      this._watcher = null
+    }
+
+    // 清理定时器
+    if (this.data.locationTimerId) {
+      clearInterval(this.data.locationTimerId)
+      this.data.locationTimerId = null
+    }
   }
-});
+})
